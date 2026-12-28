@@ -95,8 +95,20 @@ struct VulkanRenderer::Impl {
     void create_instance() {
         std::uint32_t extension_count = 0;
         const char** extensions = glfwGetRequiredInstanceExtensions(&extension_count);
-        if (extensions == nullptr) {
-            throw std::runtime_error("GLFW cannot provide Vulkan instance extensions");
+        std::vector<const char*> fallback_extensions;
+        if (extensions == nullptr || extension_count == 0) {
+#if defined(_WIN32)
+            fallback_extensions = {"VK_KHR_surface", "VK_KHR_win32_surface"};
+#elif defined(__APPLE__)
+            fallback_extensions = {"VK_KHR_surface", "VK_EXT_metal_surface"};
+#elif defined(__linux__)
+            fallback_extensions = {"VK_KHR_surface", "VK_KHR_xlib_surface"};
+#endif
+            if (fallback_extensions.empty()) {
+                throw std::runtime_error("GLFW cannot provide Vulkan instance extensions");
+            }
+            extensions = fallback_extensions.data();
+            extension_count = static_cast<std::uint32_t>(fallback_extensions.size());
         }
 
         VkApplicationInfo app{};

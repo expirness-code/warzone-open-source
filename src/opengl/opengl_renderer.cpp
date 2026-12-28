@@ -80,7 +80,7 @@ using GlCullFace = void(WZ_GL_API*)(GLenum);
 using GlFrontFace = void(WZ_GL_API*)(GLenum);
 
 template <typename T>
-T load_function(GLFWwindow* window, const char* name) {
+T load_function(const char* name) {
     return reinterpret_cast<T>(glfwGetProcAddress(name));
 }
 
@@ -120,7 +120,7 @@ struct OpenGLRenderer::Impl {
         glfwMakeContextCurrent(window);
         glfwSwapInterval(1);
 
-#define WZ_LOAD(member, name) member = load_function<decltype(member)>(window, name)
+#define WZ_LOAD(member, name) member = load_function<decltype(member)>(name)
         WZ_LOAD(create_shader, "glCreateShader");
         WZ_LOAD(shader_source, "glShaderSource");
         WZ_LOAD(compile_shader, "glCompileShader");

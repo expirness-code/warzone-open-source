@@ -54,6 +54,9 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+#if defined(__linux__) && defined(GLFW_PLATFORM_X11)
+    glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
+#endif
     if (glfwInit() != GLFW_TRUE) {
         std::cerr << "glfwInit failed\n";
         return 1;
