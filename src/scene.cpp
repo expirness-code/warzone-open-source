@@ -14,6 +14,10 @@ void Scene::add_entity(Entity entity) {
     entities_.push_back(std::move(entity));
 }
 
+std::vector<Entity>& Scene::entities() {
+    return entities_;
+}
+
 const std::vector<Entity>& Scene::entities() const {
     return entities_;
 }

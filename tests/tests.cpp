@@ -1,4 +1,5 @@
 #include "wz/engine.hpp"
+#include "wz/game.hpp"
 #include "wz/math.hpp"
 #include "wz/mesh.hpp"
 #include "wz/scene.hpp"
@@ -79,6 +80,22 @@ int main() {
     const wz::Mat4 vulkan_projection = camera.projection(true, true);
     check(near(opengl_projection.m[5], -vulkan_projection.m[5]), "Vulkan Y flip");
     check(!near(opengl_projection.m[10], vulkan_projection.m[10]), "Vulkan depth range");
+
+    wz::Game game;
+    check(game.remaining() == 5 && game.score() == 0, "game initial state");
+    game.move_player(5.0F, 0.0F);
+    game.update(0.016F);
+    check(game.score() == 1 && game.remaining() == 4, "game collects cube");
+    game.rotate_player(0.5F);
+    check(!near(game.camera().target.x, 0.0F), "game rotates camera");
+    for (wz::Entity& entity : game.scene().entities()) {
+        if (entity.visible) {
+            game.camera().position = entity.position;
+            game.update(0.016F);
+        }
+    }
+    check(game.finished(), "game finishes after collecting all cubes");
+    check(game.score() == 5, "game final score");
 
     auto renderer = std::make_unique<FakeRenderer>();
     FakeRenderer* renderer_ptr = renderer.get();

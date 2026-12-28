@@ -20,6 +20,7 @@ struct Entity {
 class Scene {
 public:
     void add_entity(Entity entity);
+    std::vector<Entity>& entities();
     const std::vector<Entity>& entities() const;
     std::vector<const Entity*> visible_entities(const Frustum& frustum) const;
 

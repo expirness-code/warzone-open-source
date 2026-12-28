@@ -16,6 +16,7 @@ endfunction()
 
 add_library(wz_core
     src/engine.cpp
+    src/game.cpp
     src/math.cpp
     src/mesh.cpp
     src/scene.cpp

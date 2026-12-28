@@ -1,5 +1,5 @@
-#include "wz/engine.hpp"
-#include "wz/mesh.hpp"
+#include "wz/game.hpp"
+#include "wz/renderer.hpp"
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -8,16 +8,33 @@
 #include <iostream>
 #include <memory>
 #include <string>
-#include <utility>
+
+namespace {
+
+bool key_pressed(GLFWwindow* window, int key) {
+    return glfwGetKey(window, key) == GLFW_PRESS;
+}
+
+}
 
 #ifndef WZ_VULKAN_SHADER_DIR
 #define WZ_VULKAN_SHADER_DIR "shaders"
 #endif
 
 int main(int argc, char** argv) {
-    const std::string backend = argc > 1 ? argv[1] : "opengl";
-    bool use_vulkan = false;
+    std::string backend = "opengl";
+    int max_frames = 0;
 
+    for (int i = 1; i < argc; ++i) {
+        const std::string argument = argv[i];
+        if (argument == "--frames" && i + 1 < argc) {
+            max_frames = std::stoi(argv[++i]);
+        } else {
+            backend = argument;
+        }
+    }
+
+    bool use_vulkan = false;
     if (backend == "vulkan") {
 #ifndef WZ_WITH_VULKAN
         std::cerr << "Vulkan backend was not built\n";
@@ -33,7 +50,7 @@ int main(int argc, char** argv) {
         use_vulkan = false;
 #endif
     } else {
-        std::cerr << "Usage: wz_demo [opengl|vulkan]\n";
+        std::cerr << "Usage: wz_demo [opengl|vulkan] [--frames N]\n";
         return 2;
     }
 
@@ -53,7 +70,7 @@ int main(int argc, char** argv) {
     }
     glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
 
-    GLFWwindow* window = glfwCreateWindow(1280, 720, "warzone engine", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(1280, 720, "warzone 3D", nullptr, nullptr);
     if (window == nullptr) {
         std::cerr << "glfwCreateWindow failed\n";
         glfwTerminate();
@@ -72,25 +89,52 @@ int main(int argc, char** argv) {
 #endif
         }
 
-        auto cube = std::make_shared<wz::Mesh>(wz::make_cube());
-        wz::Scene scene;
-        wz::Entity entity;
-        entity.mesh = std::move(cube);
-        entity.rotation_y = 0.5F;
-        scene.add_entity(std::move(entity));
-
-        wz::Camera camera;
-        camera.aspect = 1280.0F / 720.0F;
-        wz::Engine engine(std::move(renderer), std::move(scene), camera);
+        wz::Game game;
+        game.camera().aspect = 1280.0F / 720.0F;
+        double last_time = glfwGetTime();
+        int frame_count = 0;
 
         while (glfwWindowShouldClose(window) == GLFW_FALSE) {
             glfwPollEvents();
+            if (key_pressed(window, GLFW_KEY_ESCAPE)) {
+                glfwSetWindowShouldClose(window, GLFW_TRUE);
+            }
+
+            const double now = glfwGetTime();
+            float delta_time = static_cast<float>(now - last_time);
+            last_time = now;
+            if (delta_time > 0.1F) {
+                delta_time = 0.1F;
+            }
+
+            const float speed = 3.0F * delta_time;
+            const float forward = (key_pressed(window, GLFW_KEY_W) ? speed : 0.0F) - (key_pressed(window, GLFW_KEY_S) ? speed : 0.0F);
+            const float right = (key_pressed(window, GLFW_KEY_D) ? speed : 0.0F) - (key_pressed(window, GLFW_KEY_A) ? speed : 0.0F);
+            game.move_player(forward, right);
+
+            const float rotation_speed = 1.5F * delta_time;
+            const float rotation = (key_pressed(window, GLFW_KEY_LEFT) ? rotation_speed : 0.0F) - (key_pressed(window, GLFW_KEY_RIGHT) ? rotation_speed : 0.0F);
+            game.rotate_player(rotation);
+            game.update(delta_time);
+
             int width = 0;
             int height = 0;
             glfwGetFramebufferSize(window, &width, &height);
-            engine.render(width, height);
+            renderer->render(game.scene(), game.camera(), width, height);
+
+            std::string title = "warzone 3D | score " + std::to_string(game.score()) + " | left " + std::to_string(game.remaining());
+            if (game.finished()) {
+                title += " | YOU WIN";
+            }
+            glfwSetWindowTitle(window, title.c_str());
+
             if (!use_vulkan) {
                 glfwSwapBuffers(window);
+            }
+
+            ++frame_count;
+            if (max_frames > 0 && frame_count >= max_frames) {
+                glfwSetWindowShouldClose(window, GLFW_TRUE);
             }
         }
     } catch (const std::exception& error) {
