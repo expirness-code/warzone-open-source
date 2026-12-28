@@ -49,3 +49,7 @@ ctest --test-dir build --output-on-failure
 ## CI
 
 GitHub Actions устанавливает зависимости, собирает проект, запускает тесты и выполняет smoke-запуск OpenGL под программным рендерингом.
+
+## Android Studio
+
+Отдельная Android-версия на Java и OpenGL ES находится в папке `android/`. Инструкция по открытию и запуску — в [android/README.md](android/README.md).

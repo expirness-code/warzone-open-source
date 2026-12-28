@@ -21,3 +21,16 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: OpenGL smoke test
         run: xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/wz_demo opengl --frames 3
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          android-sdk: 34
+          build-tools: 34.0.0
+          platform-tools: latest
+      - name: Build Android debug
+        working-directory: android
+        run: ./gradlew assembleDebug
