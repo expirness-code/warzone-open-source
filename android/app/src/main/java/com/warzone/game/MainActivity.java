@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
         fovParams.setMargins(0, 16, 16, 0);
         fovView.setLayoutParams(fovParams);
 
-        renderer = new GameRenderer(new GameRenderer.ScoreListener() {
+        renderer = new GameRenderer(this, new GameRenderer.ScoreListener() {
             @Override
             public void onScoreChanged(int score, int remaining, boolean finished, int wanted) {
                 runOnUiThread(() -> scoreView.setText(

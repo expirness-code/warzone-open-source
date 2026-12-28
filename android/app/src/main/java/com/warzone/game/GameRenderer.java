@@ -1,8 +1,12 @@
 package com.warzone.game;
 
+import android.content.Context;
 import android.opengl.GLES20;
 import android.opengl.GLSurfaceView;
 import android.opengl.Matrix;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -47,14 +51,11 @@ public class GameRenderer implements GLSurfaceView.Renderer {
             "}\n";
 
     private final ScoreListener listener;
-    private final float[][] cubePositions = {
-            {0.0f, 1.0f, 0.0f},
-            {2.0f, 1.0f, -1.0f},
-            {-2.0f, 1.0f, -2.0f},
-            {3.0f, 1.0f, 2.0f},
-            {-3.0f, 1.0f, 1.0f},
-    };
-    private final boolean[] collected = new boolean[5];
+    private float[][] cubePositions;
+    private float[][] cubeColors;
+    private boolean[] collected;
+    private float[] modelVertices;
+    private short[] modelIndices;
     private final float[][] npcBases = {
             {4.0f, 0.0f},
             {-4.0f, 0.0f},
@@ -115,9 +116,46 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     private float carAngle = 0.0f;
     private float carSpeed = 0.0f;
 
-    public GameRenderer(ScoreListener listener) {
+    public GameRenderer(Context context, ScoreListener listener) {
         this.listener = listener;
+        loadAssets(context);
         resetGame();
+    }
+
+    private void loadAssets(Context context) {
+        try {
+            AssetCache cache = new AssetCache(context);
+            JSONObject mapping = new JSONObject(cache.readText("mapping.json"));
+            JSONObject model = new JSONObject(cache.readText(mapping.getString("model")));
+
+            JSONArray vertices = model.getJSONArray("vertices");
+            modelVertices = new float[vertices.length()];
+            for (int i = 0; i < vertices.length(); ++i) {
+                modelVertices[i] = (float) vertices.getDouble(i);
+            }
+
+            JSONArray indices = model.getJSONArray("indices");
+            modelIndices = new short[indices.length()];
+            for (int i = 0; i < indices.length(); ++i) {
+                modelIndices[i] = (short) indices.getInt(i);
+            }
+
+            JSONArray entities = mapping.getJSONArray("entities");
+            cubePositions = new float[entities.length()][3];
+            cubeColors = new float[entities.length()][3];
+            for (int i = 0; i < entities.length(); ++i) {
+                JSONObject entity = entities.getJSONObject(i);
+                JSONArray position = entity.getJSONArray("position");
+                JSONArray color = entity.getJSONArray("color");
+                for (int j = 0; j < 3; ++j) {
+                    cubePositions[i][j] = (float) position.getDouble(j);
+                    cubeColors[i][j] = (float) color.getDouble(j);
+                }
+            }
+            collected = new boolean[cubePositions.length];
+        } catch (Exception error) {
+            throw new RuntimeException("Cannot load cached assets", error);
+        }
     }
 
     public synchronized void setMoveInput(float forward, float right) {
@@ -462,19 +500,12 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     }
 
     private void drawCollectibles() {
-        float[][] colors = {
-                {1.0f, 0.2f, 0.2f},
-                {0.2f, 1.0f, 0.2f},
-                {0.2f, 0.4f, 1.0f},
-                {1.0f, 1.0f, 0.2f},
-                {1.0f, 0.2f, 1.0f},
-        };
         for (int i = 0; i < cubePositions.length; ++i) {
             if (!collected[i]) {
                 drawCube(
                         cubePositions[i][0], cubePositions[i][1], cubePositions[i][2],
                         0.6f, 0.6f, 0.6f, rotation,
-                        colors[i][0], colors[i][1], colors[i][2]);
+                        cubeColors[i][0], cubeColors[i][1], cubeColors[i][2]);
             }
         }
     }
@@ -491,7 +522,7 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         Matrix.multiplyMM(mvpMatrix, 0, viewProjectionMatrix, 0, modelMatrix, 0);
         GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvpMatrix, 0);
         GLES20.glUniform3f(colorHandle, r, g, b);
-        GLES20.glDrawElements(GLES20.GL_TRIANGLES, 36, GLES20.GL_UNSIGNED_SHORT, indexBuffer);
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, modelIndices.length, GLES20.GL_UNSIGNED_SHORT, indexBuffer);
     }
 
     private void notifyScoreChanged() {
@@ -505,30 +536,11 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     }
 
     private void createBuffers() {
-        float[] positions = {
-                -0.5f, -0.5f, 0.5f,
-                0.5f, -0.5f, 0.5f,
-                0.5f, 0.5f, 0.5f,
-                -0.5f, 0.5f, 0.5f,
-                -0.5f, -0.5f, -0.5f,
-                0.5f, -0.5f, -0.5f,
-                0.5f, 0.5f, -0.5f,
-                -0.5f, 0.5f, -0.5f,
-        };
-        short[] indices = {
-                0, 1, 2, 0, 2, 3,
-                5, 4, 7, 5, 7, 6,
-                4, 0, 3, 4, 3, 7,
-                1, 5, 6, 1, 6, 2,
-                3, 2, 6, 3, 6, 7,
-                4, 5, 1, 4, 1, 0,
-        };
-
-        positionBuffer = ByteBuffer.allocateDirect(positions.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
-        positionBuffer.put(positions);
+        positionBuffer = ByteBuffer.allocateDirect(modelVertices.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        positionBuffer.put(modelVertices);
         positionBuffer.position(0);
-        indexBuffer = ByteBuffer.allocateDirect(indices.length * 2).order(ByteOrder.nativeOrder()).asShortBuffer();
-        indexBuffer.put(indices);
+        indexBuffer = ByteBuffer.allocateDirect(modelIndices.length * 2).order(ByteOrder.nativeOrder()).asShortBuffer();
+        indexBuffer.put(modelIndices);
         indexBuffer.position(0);
     }
 

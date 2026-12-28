@@ -13,6 +13,10 @@
 
 Это прототип, а не полноценное ГТА.
 
+## Кеш ассетов
+
+`mapping.json` и `cube.json` лежат в `app/src/main/assets`. При первом запуске `AssetCache` копирует их в `cacheDir`, а дальше mapping и 3D-модель читаются из кеша.
+
 ## Запуск в Android Studio
 
 1. Открой Android Studio.
