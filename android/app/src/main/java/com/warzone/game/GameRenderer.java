@@ -8,6 +8,7 @@ import android.opengl.Matrix;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
@@ -60,15 +61,11 @@ public class GameRenderer implements GLSurfaceView.Renderer {
             {4.0f, 0.0f},
             {-4.0f, 0.0f},
             {0.0f, -3.0f},
-            {3.0f, 3.0f},
-            {-3.0f, 3.0f},
     };
     private final float[][] npcColors = {
             {0.8f, 0.2f, 0.2f},
             {0.2f, 0.4f, 0.8f},
             {0.8f, 0.8f, 0.2f},
-            {0.6f, 0.2f, 0.8f},
-            {0.2f, 0.8f, 0.6f},
     };
     private final float[][] npcCarBases = {
             {-4.0f, -2.0f},
@@ -87,6 +84,9 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     private FloatBuffer positionBuffer;
     private ShortBuffer indexBuffer;
     private FloatBuffer skyBuffer;
+    private FloatBuffer characterBuffer;
+    private ShortBuffer characterIndexBuffer;
+    private int characterIndexCount;
     private int worldProgram;
     private int skyProgram;
     private int positionHandle;
@@ -153,6 +153,16 @@ public class GameRenderer implements GLSurfaceView.Renderer {
                 }
             }
             collected = new boolean[cubePositions.length];
+
+            File glbFile = cache.getCachedFile("character.glb");
+            GltfLoader.ModelData character = GltfLoader.load(glbFile);
+            characterBuffer = ByteBuffer.allocateDirect(character.vertices.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+            characterBuffer.put(character.vertices);
+            characterBuffer.position(0);
+            characterIndexBuffer = ByteBuffer.allocateDirect(character.indices.length * 2).order(ByteOrder.nativeOrder()).asShortBuffer();
+            characterIndexBuffer.put(character.indices);
+            characterIndexBuffer.position(0);
+            characterIndexCount = character.indices.length;
         } catch (Exception error) {
             throw new RuntimeException("Cannot load cached assets", error);
         }
@@ -273,10 +283,7 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         drawSky();
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
         GLES20.glUseProgram(worldProgram);
-        positionBuffer.position(0);
-        indexBuffer.position(0);
-        GLES20.glEnableVertexAttribArray(positionHandle);
-        GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 0, positionBuffer);
+        bindCubeBuffers();
 
         if (inCar) {
             float renderX = carX - (float) Math.sin(carAngle) * 6.0f;
@@ -290,7 +297,9 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         Matrix.multiplyMM(viewProjectionMatrix, 0, projectionMatrix, 0, viewMatrix, 0);
 
         drawWorld();
+        bindCharacterBuffers();
         drawCharacters();
+        bindCubeBuffers();
         drawCars();
         drawCollectibles();
     }
@@ -406,6 +415,20 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         }
     }
 
+    private void bindCubeBuffers() {
+        positionBuffer.position(0);
+        indexBuffer.position(0);
+        GLES20.glEnableVertexAttribArray(positionHandle);
+        GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 0, positionBuffer);
+    }
+
+    private void bindCharacterBuffers() {
+        characterBuffer.position(0);
+        characterIndexBuffer.position(0);
+        GLES20.glEnableVertexAttribArray(positionHandle);
+        GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 0, characterBuffer);
+    }
+
     private void drawSky() {
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);
         GLES20.glDepthMask(false);
@@ -455,14 +478,15 @@ public class GameRenderer implements GLSurfaceView.Renderer {
 
     private void drawCharacter(float x, float z, float r, float g, float b, float phase, float angle) {
         float bob = (float) Math.sin(phase * 2.0f) * 0.05f;
-        float legSwing = (float) Math.sin(phase) * 0.4f;
-        float armSwing = -legSwing;
-        drawCube(x, 0.9f + bob, z, 0.6f, 0.8f, 0.4f, angle, r, g, b);
-        drawCube(x, 1.5f + bob, z, 0.4f, 0.4f, 0.4f, angle, 1.0f, 0.8f, 0.6f);
-        drawCube(x - 0.18f, 0.25f, z + legSwing * 0.2f, 0.2f, 0.5f, 0.2f, angle + legSwing, 0.2f, 0.2f, 0.3f);
-        drawCube(x + 0.18f, 0.25f, z - legSwing * 0.2f, 0.2f, 0.5f, 0.2f, angle - legSwing, 0.2f, 0.2f, 0.3f);
-        drawCube(x - 0.4f, 0.9f + bob, z - armSwing * 0.2f, 0.15f, 0.6f, 0.2f, angle + armSwing, r, g, b);
-        drawCube(x + 0.4f, 0.9f + bob, z + armSwing * 0.2f, 0.15f, 0.6f, 0.2f, angle - armSwing, r, g, b);
+        Matrix.setIdentityM(modelMatrix, 0);
+        Matrix.translateM(modelMatrix, 0, x, bob, z);
+        Matrix.rotateM(modelMatrix, 0, angle, 0.0f, 1.0f, 0.0f);
+        Matrix.multiplyMM(mvpMatrix, 0, viewProjectionMatrix, 0, modelMatrix, 0);
+        GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvpMatrix, 0);
+        GLES20.glUniform3f(colorHandle, r, g, b);
+        characterBuffer.position(0);
+        characterIndexBuffer.position(0);
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, characterIndexCount, GLES20.GL_UNSIGNED_SHORT, characterIndexBuffer);
     }
 
     private void drawCars() {

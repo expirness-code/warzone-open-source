@@ -16,6 +16,10 @@ public class AssetCache {
         this.context = context;
     }
 
+    public File getCachedFile(String name) throws IOException {
+        return ensureCached(name);
+    }
+
     public String readText(String name) throws IOException {
         File file = ensureCached(name);
         return readStream(new FileInputStream(file));
