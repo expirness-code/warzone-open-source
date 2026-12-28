@@ -16,6 +16,7 @@ public class MainActivity extends Activity {
     private GLSurfaceView glSurfaceView;
     private GameRenderer renderer;
     private float lastTouchX;
+    private float lastPointerDistance;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -46,14 +47,35 @@ public class MainActivity extends Activity {
         glSurfaceView.setRenderer(renderer);
         glSurfaceView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         glSurfaceView.setOnTouchListener((v, event) -> {
-            switch (event.getAction()) {
+            switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     lastTouchX = event.getX();
                     return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    if (event.getPointerCount() >= 2) {
+                        lastPointerDistance = pointerDistance(event);
+                    }
+                    return true;
                 case MotionEvent.ACTION_MOVE:
-                    float dx = event.getX() - lastTouchX;
-                    lastTouchX = event.getX();
-                    renderer.rotateCamera(dx * 0.01f);
+                    if (event.getPointerCount() >= 2) {
+                        float distance = pointerDistance(event);
+                        if (lastPointerDistance > 0.0f) {
+                            renderer.adjustFov((lastPointerDistance - distance) * 0.1f);
+                        }
+                        lastPointerDistance = distance;
+                    } else {
+                        float dx = event.getX() - lastTouchX;
+                        lastTouchX = event.getX();
+                        renderer.rotateCamera(dx * 0.01f);
+                    }
+                    return true;
+                case MotionEvent.ACTION_POINTER_UP:
+                    if (event.getPointerCount() <= 2) {
+                        lastPointerDistance = 0.0f;
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    lastPointerDistance = 0.0f;
                     return true;
                 default:
                     return false;
@@ -79,6 +101,12 @@ public class MainActivity extends Activity {
                 Gravity.BOTTOM);
         layout.addView(controls, controlsParams);
         setContentView(layout);
+    }
+
+    private float pointerDistance(MotionEvent event) {
+        float dx = event.getX(0) - event.getX(1);
+        float dy = event.getY(0) - event.getY(1);
+        return (float) Math.sqrt(dx * dx + dy * dy);
     }
 
     private Button createMoveButton(String text, float forward, float right) {

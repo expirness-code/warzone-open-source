@@ -61,6 +61,20 @@ public class GameRenderer implements GLSurfaceView.Renderer {
             {-3.0f, 1.0f, 1.0f},
     };
     private final boolean[] collected = new boolean[5];
+    private final float[][] npcBases = {
+            {4.0f, -3.0f},
+            {-4.0f, -4.0f},
+            {0.0f, -5.0f},
+            {3.0f, 4.0f},
+            {-3.0f, 2.0f},
+    };
+    private final float[][] npcColors = {
+            {0.8f, 0.2f, 0.2f},
+            {0.2f, 0.4f, 0.8f},
+            {0.8f, 0.8f, 0.2f},
+            {0.6f, 0.2f, 0.8f},
+            {0.2f, 0.8f, 0.6f},
+    };
     private final float[] projectionMatrix = new float[16];
     private final float[] viewMatrix = new float[16];
     private final float[] viewProjectionMatrix = new float[16];
@@ -82,8 +96,13 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     private float yaw = 0.0f;
     private float moveForward = 0.0f;
     private float moveRight = 0.0f;
+    private float velocityX = 0.0f;
+    private float velocityZ = 0.0f;
     private float walkPhase = 0.0f;
     private float rotation = 0.0f;
+    private float npcTime = 0.0f;
+    private float fov = 60.0f;
+    private float aspectRatio = 16.0f / 9.0f;
     private long lastFrameTimeNanos = 0L;
     private int score = 0;
     private int remaining = 5;
@@ -102,6 +121,11 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         yaw += deltaYaw;
     }
 
+    public synchronized void adjustFov(float delta) {
+        fov = clamp(fov + delta, 30.0f, 90.0f);
+        updateProjection();
+    }
+
     public synchronized void resetGame() {
         for (int i = 0; i < collected.length; ++i) {
             collected[i] = false;
@@ -112,7 +136,10 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         yaw = 0.0f;
         moveForward = 0.0f;
         moveRight = 0.0f;
+        velocityX = 0.0f;
+        velocityZ = 0.0f;
         walkPhase = 0.0f;
+        npcTime = 0.0f;
         lastFrameTimeNanos = 0L;
         score = 0;
         remaining = cubePositions.length;
@@ -129,6 +156,7 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         skyPositionHandle = GLES20.glGetAttribLocation(skyProgram, "aPosition");
         createBuffers();
         createSkyBuffer();
+        updateProjection();
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
         GLES20.glClearColor(0.4f, 0.7f, 1.0f, 1.0f);
     }
@@ -136,8 +164,8 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     @Override
     public void onSurfaceChanged(GL10 gl, int width, int height) {
         GLES20.glViewport(0, 0, width, height);
-        float aspect = (float) width / (float) height;
-        Matrix.perspectiveM(projectionMatrix, 0, 45.0f, aspect, 0.1f, 100.0f);
+        aspectRatio = (float) width / (float) height;
+        updateProjection();
     }
 
     @Override
@@ -150,6 +178,7 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         }
 
         updateMovement(deltaTime);
+        updateNpcs(deltaTime);
         updateCollection();
         rotation += deltaTime * 30.0f;
         if (rotation >= 360.0f) {
@@ -176,23 +205,62 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         drawCollectibles();
     }
 
+    private void updateProjection() {
+        Matrix.perspectiveM(projectionMatrix, 0, fov, aspectRatio, 0.1f, 100.0f);
+    }
+
     private void updateMovement(float deltaTime) {
         float forwardX = (float) Math.sin(yaw);
         float forwardZ = -(float) Math.cos(yaw);
         float rightX = (float) Math.cos(yaw);
         float rightZ = (float) Math.sin(yaw);
-        float speed = 3.0f * deltaTime;
-        float dx = (forwardX * moveForward + rightX * moveRight) * speed;
-        float dz = (forwardZ * moveForward + rightZ * moveRight) * speed;
-        cameraX = clamp(cameraX + dx, -6.0f, 6.0f);
-        cameraZ = clamp(cameraZ + dz, -6.0f, 6.0f);
+        float targetVelocityX = (forwardX * moveForward + rightX * moveRight) * 3.0f;
+        float targetVelocityZ = (forwardZ * moveForward + rightZ * moveRight) * 3.0f;
+        float smoothing = 1.0f - (float) Math.exp(-10.0f * deltaTime);
+        velocityX += (targetVelocityX - velocityX) * smoothing;
+        velocityZ += (targetVelocityZ - velocityZ) * smoothing;
 
-        if (moveForward != 0.0f || moveRight != 0.0f) {
-            walkPhase += deltaTime * 10.0f;
-            cameraY = 1.0f + (float) Math.sin(walkPhase) * 0.05f;
+        float newX = clamp(cameraX + velocityX * deltaTime, -6.0f, 6.0f);
+        float newZ = clamp(cameraZ + velocityZ * deltaTime, -6.0f, 6.0f);
+        newX = resolveCollisions(newX, newZ, true);
+        newZ = resolveCollisions(newX, newZ, false);
+        cameraX = newX;
+        cameraZ = newZ;
+
+        float speed = (float) Math.sqrt(velocityX * velocityX + velocityZ * velocityZ);
+        if (speed > 0.1f) {
+            walkPhase += deltaTime * 10.0f * speed / 3.0f;
+            cameraY = 1.0f + (float) Math.sin(walkPhase) * 0.05f * (speed / 3.0f);
         } else {
             cameraY = 1.0f;
         }
+    }
+
+    private float resolveCollisions(float x, float z, boolean useX) {
+        float[] obstacleX = {-4.0f, 4.0f, -5.0f, 5.0f, 2.0f, -2.0f, 5.0f};
+        float[] obstacleZ = {-3.0f, -4.0f, 3.0f, 2.0f, 3.0f, -4.0f, -1.0f};
+        float[] radii = {0.7f, 0.7f, 0.7f, 0.7f, 0.5f, 0.5f, 0.5f};
+        float result = useX ? x : z;
+        for (int i = 0; i < obstacleX.length; ++i) {
+            float dx = x - obstacleX[i];
+            float dz = z - obstacleZ[i];
+            float distanceSquared = dx * dx + dz * dz;
+            float radius = radii[i];
+            if (distanceSquared < radius * radius) {
+                float distance = (float) Math.sqrt(Math.max(distanceSquared, 0.0001f));
+                float push = (radius - distance) / distance;
+                if (useX) {
+                    result = x + dx * push;
+                } else {
+                    result = z + dz * push;
+                }
+            }
+        }
+        return clamp(result, -6.0f, 6.0f);
+    }
+
+    private void updateNpcs(float deltaTime) {
+        npcTime += deltaTime;
     }
 
     private void updateCollection() {
@@ -256,19 +324,25 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     }
 
     private void drawCharacters() {
-        drawCharacter(4.0f, -3.0f, 0.8f, 0.2f, 0.2f);
-        drawCharacter(-4.0f, -4.0f, 0.2f, 0.4f, 0.8f);
-        drawCharacter(0.0f, -5.0f, 0.8f, 0.8f, 0.2f);
+        for (int i = 0; i < npcBases.length; ++i) {
+            float phase = npcTime * 2.0f + i * 1.7f;
+            float x = npcBases[i][0] + (float) Math.sin(npcTime * 0.4f + i) * 1.2f;
+            float z = npcBases[i][1] + (float) Math.cos(npcTime * 0.3f + i * 1.3f) * 1.2f;
+            drawCharacter(x, z, npcColors[i][0], npcColors[i][1], npcColors[i][2], phase);
+        }
     }
 
-    private void drawCharacter(float x, float z, float r, float g, float b) {
+    private void drawCharacter(float x, float z, float r, float g, float b, float phase) {
         float angle = rotation * 0.5f;
-        drawCube(x, 0.9f, z, 0.6f, 0.8f, 0.4f, angle, r, g, b);
-        drawCube(x, 1.5f, z, 0.4f, 0.4f, 0.4f, angle, 1.0f, 0.8f, 0.6f);
-        drawCube(x - 0.18f, 0.25f, z, 0.2f, 0.5f, 0.2f, angle, 0.2f, 0.2f, 0.3f);
-        drawCube(x + 0.18f, 0.25f, z, 0.2f, 0.5f, 0.2f, angle, 0.2f, 0.2f, 0.3f);
-        drawCube(x - 0.4f, 0.9f, z, 0.15f, 0.6f, 0.2f, angle, r, g, b);
-        drawCube(x + 0.4f, 0.9f, z, 0.15f, 0.6f, 0.2f, angle, r, g, b);
+        float bob = (float) Math.sin(phase * 2.0f) * 0.05f;
+        float legSwing = (float) Math.sin(phase) * 0.4f;
+        float armSwing = -legSwing;
+        drawCube(x, 0.9f + bob, z, 0.6f, 0.8f, 0.4f, angle, r, g, b);
+        drawCube(x, 1.5f + bob, z, 0.4f, 0.4f, 0.4f, angle, 1.0f, 0.8f, 0.6f);
+        drawCube(x - 0.18f, 0.25f, z + legSwing * 0.2f, 0.2f, 0.5f, 0.2f, angle + legSwing, 0.2f, 0.2f, 0.3f);
+        drawCube(x + 0.18f, 0.25f, z - legSwing * 0.2f, 0.2f, 0.5f, 0.2f, angle - legSwing, 0.2f, 0.2f, 0.3f);
+        drawCube(x - 0.4f, 0.9f + bob, z - armSwing * 0.2f, 0.15f, 0.6f, 0.2f, angle + armSwing, r, g, b);
+        drawCube(x + 0.4f, 0.9f + bob, z + armSwing * 0.2f, 0.15f, 0.6f, 0.2f, angle - armSwing, r, g, b);
     }
 
     private void drawCollectibles() {
