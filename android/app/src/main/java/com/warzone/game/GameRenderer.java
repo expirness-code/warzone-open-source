@@ -19,11 +19,11 @@ public class GameRenderer implements GLSurfaceView.Renderer {
 
     private static final String VERTEX_SHADER =
             "attribute vec3 aPosition;\n" +
-            "attribute vec3 aColor;\n" +
             "uniform mat4 uMVPMatrix;\n" +
+            "uniform vec3 uColor;\n" +
             "varying vec3 vColor;\n" +
             "void main() {\n" +
-            "    vColor = aColor;\n" +
+            "    vColor = uColor;\n" +
             "    gl_Position = uMVPMatrix * vec4(aPosition, 1.0);\n" +
             "}\n";
 
@@ -32,6 +32,24 @@ public class GameRenderer implements GLSurfaceView.Renderer {
             "varying vec3 vColor;\n" +
             "void main() {\n" +
             "    gl_FragColor = vec4(vColor, 1.0);\n" +
+            "}\n";
+
+    private static final String SKY_VERTEX_SHADER =
+            "attribute vec2 aPosition;\n" +
+            "varying vec2 vPos;\n" +
+            "void main() {\n" +
+            "    vPos = aPosition;\n" +
+            "    gl_Position = vec4(aPosition, 0.0, 1.0);\n" +
+            "}\n";
+
+    private static final String SKY_FRAGMENT_SHADER =
+            "precision mediump float;\n" +
+            "varying vec2 vPos;\n" +
+            "void main() {\n" +
+            "    float t = clamp(vPos.y * 0.5 + 0.5, 0.0, 1.0);\n" +
+            "    vec3 bottom = vec3(0.75, 0.85, 1.0);\n" +
+            "    vec3 top = vec3(0.2, 0.5, 1.0);\n" +
+            "    gl_FragColor = vec4(mix(bottom, top, t), 1.0);\n" +
             "}\n";
 
     private final ScoreListener listener;
@@ -50,16 +68,23 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     private final float[] mvpMatrix = new float[16];
 
     private FloatBuffer positionBuffer;
-    private FloatBuffer colorBuffer;
     private ShortBuffer indexBuffer;
-    private int program;
+    private FloatBuffer skyBuffer;
+    private int worldProgram;
+    private int skyProgram;
     private int positionHandle;
     private int colorHandle;
     private int mvpHandle;
+    private int skyPositionHandle;
     private float cameraX = 0.0f;
     private float cameraY = 1.0f;
     private float cameraZ = 5.0f;
+    private float yaw = 0.0f;
+    private float moveForward = 0.0f;
+    private float moveRight = 0.0f;
+    private float walkPhase = 0.0f;
     private float rotation = 0.0f;
+    private long lastFrameTimeNanos = 0L;
     private int score = 0;
     private int remaining = 5;
 
@@ -68,9 +93,13 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         resetGame();
     }
 
-    public synchronized void movePlayer(float dx, float dz) {
-        cameraX = clamp(cameraX + dx, -6.0f, 6.0f);
-        cameraZ = clamp(cameraZ + dz, -6.0f, 6.0f);
+    public synchronized void setMoveInput(float forward, float right) {
+        moveForward = forward;
+        moveRight = right;
+    }
+
+    public synchronized void rotateCamera(float deltaYaw) {
+        yaw += deltaYaw;
     }
 
     public synchronized void resetGame() {
@@ -80,6 +109,11 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         cameraX = 0.0f;
         cameraY = 1.0f;
         cameraZ = 5.0f;
+        yaw = 0.0f;
+        moveForward = 0.0f;
+        moveRight = 0.0f;
+        walkPhase = 0.0f;
+        lastFrameTimeNanos = 0L;
         score = 0;
         remaining = cubePositions.length;
         notifyScoreChanged();
@@ -87,13 +121,16 @@ public class GameRenderer implements GLSurfaceView.Renderer {
 
     @Override
     public void onSurfaceCreated(GL10 gl, EGLConfig config) {
-        program = createProgram();
-        positionHandle = GLES20.glGetAttribLocation(program, "aPosition");
-        colorHandle = GLES20.glGetAttribLocation(program, "aColor");
-        mvpHandle = GLES20.glGetUniformLocation(program, "uMVPMatrix");
+        worldProgram = createProgram(VERTEX_SHADER, FRAGMENT_SHADER);
+        positionHandle = GLES20.glGetAttribLocation(worldProgram, "aPosition");
+        colorHandle = GLES20.glGetUniformLocation(worldProgram, "uColor");
+        mvpHandle = GLES20.glGetUniformLocation(worldProgram, "uMVPMatrix");
+        skyProgram = createProgram(SKY_VERTEX_SHADER, SKY_FRAGMENT_SHADER);
+        skyPositionHandle = GLES20.glGetAttribLocation(skyProgram, "aPosition");
         createBuffers();
+        createSkyBuffer();
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
-        GLES20.glClearColor(0.04f, 0.05f, 0.08f, 1.0f);
+        GLES20.glClearColor(0.4f, 0.7f, 1.0f, 1.0f);
     }
 
     @Override
@@ -105,35 +142,56 @@ public class GameRenderer implements GLSurfaceView.Renderer {
 
     @Override
     public synchronized void onDrawFrame(GL10 gl) {
+        long now = System.nanoTime();
+        float deltaTime = lastFrameTimeNanos == 0L ? 0.016f : (now - lastFrameTimeNanos) / 1_000_000_000.0f;
+        lastFrameTimeNanos = now;
+        if (deltaTime > 0.1f) {
+            deltaTime = 0.1f;
+        }
+
+        updateMovement(deltaTime);
         updateCollection();
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
-        Matrix.setLookAtM(viewMatrix, 0, cameraX, cameraY, cameraZ, cameraX, cameraY, cameraZ - 1.0f, 0.0f, 1.0f, 0.0f);
-        Matrix.multiplyMM(viewProjectionMatrix, 0, projectionMatrix, 0, viewMatrix, 0);
-
-        GLES20.glUseProgram(program);
-        positionBuffer.position(0);
-        colorBuffer.position(0);
-        indexBuffer.position(0);
-        GLES20.glEnableVertexAttribArray(positionHandle);
-        GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 0, positionBuffer);
-        GLES20.glEnableVertexAttribArray(colorHandle);
-        GLES20.glVertexAttribPointer(colorHandle, 3, GLES20.GL_FLOAT, false, 0, colorBuffer);
-
-        rotation += 0.5f;
+        rotation += deltaTime * 30.0f;
         if (rotation >= 360.0f) {
             rotation -= 360.0f;
         }
 
-        for (int i = 0; i < cubePositions.length; ++i) {
-            if (collected[i]) {
-                continue;
-            }
-            Matrix.setIdentityM(modelMatrix, 0);
-            Matrix.translateM(modelMatrix, 0, cubePositions[i][0], cubePositions[i][1], cubePositions[i][2]);
-            Matrix.rotateM(modelMatrix, 0, rotation, 0.0f, 1.0f, 0.0f);
-            Matrix.multiplyMM(mvpMatrix, 0, viewProjectionMatrix, 0, modelMatrix, 0);
-            GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvpMatrix, 0);
-            GLES20.glDrawElements(GLES20.GL_TRIANGLES, 36, GLES20.GL_UNSIGNED_SHORT, indexBuffer);
+        drawSky();
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+        GLES20.glUseProgram(worldProgram);
+        positionBuffer.position(0);
+        indexBuffer.position(0);
+        GLES20.glEnableVertexAttribArray(positionHandle);
+        GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 0, positionBuffer);
+
+        Matrix.setLookAtM(
+                viewMatrix, 0,
+                cameraX, cameraY, cameraZ,
+                cameraX + (float) Math.sin(yaw), cameraY, cameraZ - (float) Math.cos(yaw),
+                0.0f, 1.0f, 0.0f);
+        Matrix.multiplyMM(viewProjectionMatrix, 0, projectionMatrix, 0, viewMatrix, 0);
+
+        drawWorld();
+        drawCharacters();
+        drawCollectibles();
+    }
+
+    private void updateMovement(float deltaTime) {
+        float forwardX = (float) Math.sin(yaw);
+        float forwardZ = -(float) Math.cos(yaw);
+        float rightX = (float) Math.cos(yaw);
+        float rightZ = (float) Math.sin(yaw);
+        float speed = 3.0f * deltaTime;
+        float dx = (forwardX * moveForward + rightX * moveRight) * speed;
+        float dz = (forwardZ * moveForward + rightZ * moveRight) * speed;
+        cameraX = clamp(cameraX + dx, -6.0f, 6.0f);
+        cameraZ = clamp(cameraZ + dz, -6.0f, 6.0f);
+
+        if (moveForward != 0.0f || moveRight != 0.0f) {
+            walkPhase += deltaTime * 10.0f;
+            cameraY = 1.0f + (float) Math.sin(walkPhase) * 0.05f;
+        } else {
+            cameraY = 1.0f;
         }
     }
 
@@ -152,6 +210,98 @@ public class GameRenderer implements GLSurfaceView.Renderer {
                 notifyScoreChanged();
             }
         }
+    }
+
+    private void drawSky() {
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+        GLES20.glDepthMask(false);
+        GLES20.glUseProgram(skyProgram);
+        skyBuffer.position(0);
+        GLES20.glEnableVertexAttribArray(skyPositionHandle);
+        GLES20.glVertexAttribPointer(skyPositionHandle, 2, GLES20.GL_FLOAT, false, 0, skyBuffer);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        GLES20.glDisableVertexAttribArray(skyPositionHandle);
+        GLES20.glDepthMask(true);
+    }
+
+    private void drawWorld() {
+        drawCube(0.0f, -0.1f, 0.0f, 20.0f, 0.2f, 20.0f, 0.0f, 0.25f, 0.55f, 0.2f);
+        drawCube(0.0f, 0.02f, 0.0f, 2.0f, 0.04f, 12.0f, 0.0f, 0.45f, 0.45f, 0.45f);
+
+        drawTree(-4.0f, -3.0f);
+        drawTree(4.0f, -4.0f);
+        drawTree(-5.0f, 3.0f);
+        drawTree(5.0f, 2.0f);
+        drawRock(2.0f, 3.0f);
+        drawRock(-2.0f, -4.0f);
+        drawRock(5.0f, -1.0f);
+
+        for (int i = -6; i <= 6; i += 2) {
+            drawCube(i, 0.4f, -6.0f, 0.15f, 0.8f, 0.15f, 0.0f, 0.6f, 0.4f, 0.2f);
+            drawCube(i, 0.4f, 6.0f, 0.15f, 0.8f, 0.15f, 0.0f, 0.6f, 0.4f, 0.2f);
+        }
+
+        drawCube(8.0f, 8.0f, -10.0f, 1.5f, 1.5f, 1.5f, 0.0f, 1.0f, 0.9f, 0.2f);
+        drawCube(-5.0f, 6.0f, -12.0f, 3.0f, 0.5f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f);
+        drawCube(5.0f, 7.0f, -15.0f, 4.0f, 0.6f, 1.2f, 0.0f, 1.0f, 1.0f, 1.0f);
+    }
+
+    private void drawTree(float x, float z) {
+        drawCube(x, 0.6f, z, 0.3f, 1.2f, 0.3f, 0.0f, 0.4f, 0.25f, 0.1f);
+        drawCube(x, 1.5f, z, 1.2f, 1.0f, 1.2f, rotation * 0.2f, 0.1f, 0.5f, 0.1f);
+    }
+
+    private void drawRock(float x, float z) {
+        drawCube(x, 0.2f, z, 0.6f, 0.4f, 0.5f, rotation * 0.1f, 0.5f, 0.5f, 0.5f);
+    }
+
+    private void drawCharacters() {
+        drawCharacter(4.0f, -3.0f, 0.8f, 0.2f, 0.2f);
+        drawCharacter(-4.0f, -4.0f, 0.2f, 0.4f, 0.8f);
+        drawCharacter(0.0f, -5.0f, 0.8f, 0.8f, 0.2f);
+    }
+
+    private void drawCharacter(float x, float z, float r, float g, float b) {
+        float angle = rotation * 0.5f;
+        drawCube(x, 0.9f, z, 0.6f, 0.8f, 0.4f, angle, r, g, b);
+        drawCube(x, 1.5f, z, 0.4f, 0.4f, 0.4f, angle, 1.0f, 0.8f, 0.6f);
+        drawCube(x - 0.18f, 0.25f, z, 0.2f, 0.5f, 0.2f, angle, 0.2f, 0.2f, 0.3f);
+        drawCube(x + 0.18f, 0.25f, z, 0.2f, 0.5f, 0.2f, angle, 0.2f, 0.2f, 0.3f);
+        drawCube(x - 0.4f, 0.9f, z, 0.15f, 0.6f, 0.2f, angle, r, g, b);
+        drawCube(x + 0.4f, 0.9f, z, 0.15f, 0.6f, 0.2f, angle, r, g, b);
+    }
+
+    private void drawCollectibles() {
+        float[][] colors = {
+                {1.0f, 0.2f, 0.2f},
+                {0.2f, 1.0f, 0.2f},
+                {0.2f, 0.4f, 1.0f},
+                {1.0f, 1.0f, 0.2f},
+                {1.0f, 0.2f, 1.0f},
+        };
+        for (int i = 0; i < cubePositions.length; ++i) {
+            if (!collected[i]) {
+                drawCube(
+                        cubePositions[i][0], cubePositions[i][1], cubePositions[i][2],
+                        0.6f, 0.6f, 0.6f, rotation,
+                        colors[i][0], colors[i][1], colors[i][2]);
+            }
+        }
+    }
+
+    private void drawCube(
+            float x, float y, float z,
+            float sx, float sy, float sz,
+            float angle,
+            float r, float g, float b) {
+        Matrix.setIdentityM(modelMatrix, 0);
+        Matrix.translateM(modelMatrix, 0, x, y, z);
+        Matrix.rotateM(modelMatrix, 0, angle, 0.0f, 1.0f, 0.0f);
+        Matrix.scaleM(modelMatrix, 0, sx, sy, sz);
+        Matrix.multiplyMM(mvpMatrix, 0, viewProjectionMatrix, 0, modelMatrix, 0);
+        GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvpMatrix, 0);
+        GLES20.glUniform3f(colorHandle, r, g, b);
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, 36, GLES20.GL_UNSIGNED_SHORT, indexBuffer);
     }
 
     private void notifyScoreChanged() {
@@ -175,16 +325,6 @@ public class GameRenderer implements GLSurfaceView.Renderer {
                 0.5f, 0.5f, -0.5f,
                 -0.5f, 0.5f, -0.5f,
         };
-        float[] colors = {
-                1.0f, 0.2f, 0.2f,
-                0.2f, 1.0f, 0.2f,
-                0.2f, 0.4f, 1.0f,
-                1.0f, 1.0f, 0.2f,
-                1.0f, 0.2f, 1.0f,
-                0.2f, 1.0f, 1.0f,
-                1.0f, 1.0f, 1.0f,
-                0.5f, 0.5f, 0.5f,
-        };
         short[] indices = {
                 0, 1, 2, 0, 2, 3,
                 5, 4, 7, 5, 7, 6,
@@ -197,17 +337,26 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         positionBuffer = ByteBuffer.allocateDirect(positions.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         positionBuffer.put(positions);
         positionBuffer.position(0);
-        colorBuffer = ByteBuffer.allocateDirect(colors.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
-        colorBuffer.put(colors);
-        colorBuffer.position(0);
         indexBuffer = ByteBuffer.allocateDirect(indices.length * 2).order(ByteOrder.nativeOrder()).asShortBuffer();
         indexBuffer.put(indices);
         indexBuffer.position(0);
     }
 
-    private static int createProgram() {
-        int vertexShader = loadShader(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER);
-        int fragmentShader = loadShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SHADER);
+    private void createSkyBuffer() {
+        float[] skyPositions = {
+                -1.0f, -1.0f,
+                1.0f, -1.0f,
+                -1.0f, 1.0f,
+                1.0f, 1.0f,
+        };
+        skyBuffer = ByteBuffer.allocateDirect(skyPositions.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        skyBuffer.put(skyPositions);
+        skyBuffer.position(0);
+    }
+
+    private static int createProgram(String vertexSource, String fragmentSource) {
+        int vertexShader = loadShader(GLES20.GL_VERTEX_SHADER, vertexSource);
+        int fragmentShader = loadShader(GLES20.GL_FRAGMENT_SHADER, fragmentSource);
         int program = GLES20.glCreateProgram();
         GLES20.glAttachShader(program, vertexShader);
         GLES20.glAttachShader(program, fragmentShader);

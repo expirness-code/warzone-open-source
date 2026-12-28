@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.opengl.GLSurfaceView;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -14,6 +15,7 @@ import android.widget.TextView;
 public class MainActivity extends Activity {
     private GLSurfaceView glSurfaceView;
     private GameRenderer renderer;
+    private float lastTouchX;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -43,6 +45,20 @@ public class MainActivity extends Activity {
         glSurfaceView.setEGLContextClientVersion(2);
         glSurfaceView.setRenderer(renderer);
         glSurfaceView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        glSurfaceView.setOnTouchListener((v, event) -> {
+            switch (event.getAction()) {
+                case MotionEvent.ACTION_DOWN:
+                    lastTouchX = event.getX();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    float dx = event.getX() - lastTouchX;
+                    lastTouchX = event.getX();
+                    renderer.rotateCamera(dx * 0.01f);
+                    return true;
+                default:
+                    return false;
+            }
+        });
         layout.addView(glSurfaceView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
@@ -51,10 +67,10 @@ public class MainActivity extends Activity {
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER);
-        controls.addView(createButton("←", v -> renderer.movePlayer(-0.5f, 0.0f)));
-        controls.addView(createButton("↑", v -> renderer.movePlayer(0.0f, -0.5f)));
-        controls.addView(createButton("↓", v -> renderer.movePlayer(0.0f, 0.5f)));
-        controls.addView(createButton("→", v -> renderer.movePlayer(0.5f, 0.0f)));
+        controls.addView(createMoveButton("←", 0.0f, -1.0f));
+        controls.addView(createMoveButton("↑", 1.0f, 0.0f));
+        controls.addView(createMoveButton("↓", -1.0f, 0.0f));
+        controls.addView(createMoveButton("→", 0.0f, 1.0f));
         controls.addView(createButton("↻", v -> renderer.resetGame()));
 
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
@@ -65,11 +81,34 @@ public class MainActivity extends Activity {
         setContentView(layout);
     }
 
+    private Button createMoveButton(String text, float forward, float right) {
+        Button button = createBaseButton(text);
+        button.setOnTouchListener((v, event) -> {
+            switch (event.getAction()) {
+                case MotionEvent.ACTION_DOWN:
+                    renderer.setMoveInput(forward, right);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    renderer.setMoveInput(0.0f, 0.0f);
+                    return true;
+                default:
+                    return false;
+            }
+        });
+        return button;
+    }
+
     private Button createButton(String text, View.OnClickListener listener) {
+        Button button = createBaseButton(text);
+        button.setOnClickListener(listener);
+        return button;
+    }
+
+    private Button createBaseButton(String text) {
         Button button = new Button(this);
         button.setText(text);
         button.setTextSize(18);
-        button.setOnClickListener(listener);
         button.setLayoutParams(new LinearLayout.LayoutParams(
                 0,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -87,6 +126,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (renderer != null) {
+            renderer.setMoveInput(0.0f, 0.0f);
+        }
         super.onPause();
         if (glSurfaceView != null) {
             glSurfaceView.onPause();
