@@ -215,6 +215,8 @@ public class GameRenderer implements GLSurfaceView.Renderer {
 
     @Override
     public synchronized void onDrawFrame(GL10 gl) {
+        GLES20.glDepthMask(true);
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
         long now = System.nanoTime();
         float deltaTime = lastFrameTimeNanos == 0L ? 0.016f : (now - lastFrameTimeNanos) / 1_000_000_000.0f;
         lastFrameTimeNanos = now;
@@ -392,8 +394,6 @@ public class GameRenderer implements GLSurfaceView.Renderer {
                 {5.0f, 5.0f, 2.0f, 3.5f, 0.5f, 0.5f, 0.5f},
                 {-5.0f, 0.0f, 1.5f, 2.0f, 0.6f, 0.6f, 0.6f},
                 {5.0f, 0.0f, 1.5f, 3.0f, 0.4f, 0.6f, 0.5f},
-                {0.0f, -5.0f, 2.0f, 2.0f, 0.5f, 0.4f, 0.6f},
-                {0.0f, 5.0f, 2.0f, 3.0f, 0.6f, 0.5f, 0.4f},
         };
         for (float[] building : buildings) {
             drawCube(
