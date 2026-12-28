@@ -62,11 +62,11 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     };
     private final boolean[] collected = new boolean[5];
     private final float[][] npcBases = {
-            {4.0f, -3.0f},
-            {-4.0f, -4.0f},
-            {0.0f, -5.0f},
-            {3.0f, 4.0f},
-            {-3.0f, 2.0f},
+            {4.0f, 0.0f},
+            {-4.0f, 0.0f},
+            {0.0f, -3.0f},
+            {3.0f, 3.0f},
+            {-3.0f, 3.0f},
     };
     private final float[][] npcColors = {
             {0.8f, 0.2f, 0.2f},
@@ -124,6 +124,10 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     public synchronized void adjustFov(float delta) {
         fov = clamp(fov + delta, 30.0f, 90.0f);
         updateProjection();
+    }
+
+    public synchronized float getFov() {
+        return fov;
     }
 
     public synchronized void resetGame() {
@@ -193,10 +197,13 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         GLES20.glEnableVertexAttribArray(positionHandle);
         GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 0, positionBuffer);
 
+        float cameraDistance = 4.0f;
+        float renderX = cameraX - (float) Math.sin(yaw) * cameraDistance;
+        float renderZ = cameraZ + (float) Math.cos(yaw) * cameraDistance;
         Matrix.setLookAtM(
                 viewMatrix, 0,
-                cameraX, cameraY, cameraZ,
-                cameraX + (float) Math.sin(yaw), cameraY, cameraZ - (float) Math.cos(yaw),
+                renderX, 2.5f, renderZ,
+                cameraX, 1.2f, cameraZ,
                 0.0f, 1.0f, 0.0f);
         Matrix.multiplyMM(viewProjectionMatrix, 0, projectionMatrix, 0, viewMatrix, 0);
 
@@ -324,16 +331,16 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     }
 
     private void drawCharacters() {
+        drawCharacter(cameraX, cameraZ, 0.2f, 0.4f, 1.0f, walkPhase, (float) Math.toDegrees(yaw));
         for (int i = 0; i < npcBases.length; ++i) {
             float phase = npcTime * 2.0f + i * 1.7f;
             float x = npcBases[i][0] + (float) Math.sin(npcTime * 0.4f + i) * 1.2f;
             float z = npcBases[i][1] + (float) Math.cos(npcTime * 0.3f + i * 1.3f) * 1.2f;
-            drawCharacter(x, z, npcColors[i][0], npcColors[i][1], npcColors[i][2], phase);
+            drawCharacter(x, z, npcColors[i][0], npcColors[i][1], npcColors[i][2], phase, rotation * 0.5f);
         }
     }
 
-    private void drawCharacter(float x, float z, float r, float g, float b, float phase) {
-        float angle = rotation * 0.5f;
+    private void drawCharacter(float x, float z, float r, float g, float b, float phase, float angle) {
         float bob = (float) Math.sin(phase * 2.0f) * 0.05f;
         float legSwing = (float) Math.sin(phase) * 0.4f;
         float armSwing = -legSwing;

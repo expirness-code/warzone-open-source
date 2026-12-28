@@ -34,6 +34,18 @@ public class MainActivity extends Activity {
         scoreParams.setMargins(16, 16, 0, 0);
         scoreView.setLayoutParams(scoreParams);
 
+        final TextView fovView = new TextView(this);
+        fovView.setTextColor(Color.WHITE);
+        fovView.setTextSize(20);
+        fovView.setBackgroundColor(Color.argb(128, 0, 0, 0));
+        fovView.setText("FOV: 60");
+        FrameLayout.LayoutParams fovParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        fovParams.gravity = Gravity.TOP | Gravity.RIGHT;
+        fovParams.setMargins(0, 16, 16, 0);
+        fovView.setLayoutParams(fovParams);
+
         renderer = new GameRenderer(new GameRenderer.ScoreListener() {
             @Override
             public void onScoreChanged(int score, int remaining, boolean finished) {
@@ -61,6 +73,7 @@ public class MainActivity extends Activity {
                         float distance = pointerDistance(event);
                         if (lastPointerDistance > 0.0f) {
                             renderer.adjustFov((lastPointerDistance - distance) * 0.1f);
+                            fovView.setText("FOV: " + (int) renderer.getFov());
                         }
                         lastPointerDistance = distance;
                     } else {
@@ -85,6 +98,7 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
         layout.addView(scoreView);
+        layout.addView(fovView);
 
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
@@ -94,6 +108,14 @@ public class MainActivity extends Activity {
         controls.addView(createMoveButton("↓", -1.0f, 0.0f));
         controls.addView(createMoveButton("→", 0.0f, 1.0f));
         controls.addView(createButton("↻", v -> renderer.resetGame()));
+        controls.addView(createButton("+", v -> {
+            renderer.adjustFov(5.0f);
+            fovView.setText("FOV: " + (int) renderer.getFov());
+        }));
+        controls.addView(createButton("-", v -> {
+            renderer.adjustFov(-5.0f);
+            fovView.setText("FOV: " + (int) renderer.getFov());
+        }));
 
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
