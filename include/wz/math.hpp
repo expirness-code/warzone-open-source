@@ -26,7 +26,7 @@ struct Mat4 {
     static Mat4 scale(Vec3 v);
     static Mat4 rotate_y(float radians);
     static Mat4 look_at(Vec3 eye, Vec3 center, Vec3 up);
-    static Mat4 perspective(float fov_y_radians, float aspect, float near_plane, float far_plane, bool zero_to_one, bool flip_y);
+    static Mat4 perspective(float fov_y_radians, float aspect, float near_plane, float far_plane);
 
     const float* data() const;
     float* data();
@@ -44,7 +44,7 @@ struct Camera {
     float far_plane = 100.0F;
 
     Mat4 view() const;
-    Mat4 projection(bool zero_to_one, bool flip_y) const;
+    Mat4 projection() const;
 };
 
 struct Plane {
@@ -55,7 +55,7 @@ struct Plane {
 struct Frustum {
     std::array<Plane, 6> planes{};
 
-    static Frustum from_view_projection(const Mat4& matrix, bool zero_to_one);
+    static Frustum from_view_projection(const Mat4& matrix);
     bool contains_sphere(Vec3 center, float radius) const;
 };
 

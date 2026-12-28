@@ -17,41 +17,17 @@ bool key_pressed(GLFWwindow* window, int key) {
 
 }
 
-#ifndef WZ_VULKAN_SHADER_DIR
-#define WZ_VULKAN_SHADER_DIR "shaders"
-#endif
-
 int main(int argc, char** argv) {
-    std::string backend = "opengl";
     int max_frames = 0;
 
     for (int i = 1; i < argc; ++i) {
         const std::string argument = argv[i];
         if (argument == "--frames" && i + 1 < argc) {
             max_frames = std::stoi(argv[++i]);
-        } else {
-            backend = argument;
+        } else if (argument != "opengl") {
+            std::cerr << "Usage: wz_demo [opengl] [--frames N]\n";
+            return 2;
         }
-    }
-
-    bool use_vulkan = false;
-    if (backend == "vulkan") {
-#ifndef WZ_WITH_VULKAN
-        std::cerr << "Vulkan backend was not built\n";
-        return 2;
-#else
-        use_vulkan = true;
-#endif
-    } else if (backend == "opengl") {
-#ifndef WZ_WITH_OPENGL
-        std::cerr << "OpenGL backend was not built\n";
-        return 2;
-#else
-        use_vulkan = false;
-#endif
-    } else {
-        std::cerr << "Usage: wz_demo [opengl|vulkan] [--frames N]\n";
-        return 2;
     }
 
 #if defined(__linux__) && defined(GLFW_PLATFORM_X11)
@@ -62,15 +38,13 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    glfwWindowHint(GLFW_CLIENT_API, use_vulkan ? GLFW_NO_API : GLFW_OPENGL_API);
-    if (!use_vulkan) {
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-        glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 #if defined(__APPLE__)
-        glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
 #endif
-    }
     glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
 
     GLFWwindow* window = glfwCreateWindow(1280, 720, "warzone 3D", nullptr, nullptr);
@@ -81,17 +55,7 @@ int main(int argc, char** argv) {
     }
 
     try {
-        std::unique_ptr<wz::Renderer> renderer;
-        if (use_vulkan) {
-#ifdef WZ_WITH_VULKAN
-            renderer = wz::make_vulkan_renderer(window, WZ_VULKAN_SHADER_DIR);
-#endif
-        } else {
-#ifdef WZ_WITH_OPENGL
-            renderer = wz::make_opengl_renderer(window);
-#endif
-        }
-
+        std::unique_ptr<wz::Renderer> renderer = wz::make_opengl_renderer(window);
         wz::Game game;
         game.camera().aspect = 1280.0F / 720.0F;
         double last_time = glfwGetTime();
@@ -130,10 +94,7 @@ int main(int argc, char** argv) {
                 title += " | YOU WIN";
             }
             glfwSetWindowTitle(window, title.c_str());
-
-            if (!use_vulkan) {
-                glfwSwapBuffers(window);
-            }
+            glfwSwapBuffers(window);
 
             ++frame_count;
             if (max_frames > 0 && frame_count >= max_frames) {

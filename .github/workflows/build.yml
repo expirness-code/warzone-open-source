@@ -12,7 +12,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake g++ libglfw3-dev libgl1-mesa-dev libgl1-mesa-dri libvulkan-dev glslang-tools xvfb xauth mesa-vulkan-drivers
+          sudo apt-get install -y cmake g++ libglfw3-dev libgl1-mesa-dev libgl1-mesa-dri xvfb xauth
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -21,5 +21,3 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: OpenGL smoke test
         run: xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build/wz_demo opengl --frames 3
-      - name: Vulkan smoke test
-        run: xvfb-run -a env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json ./build/wz_demo vulkan --frames 3

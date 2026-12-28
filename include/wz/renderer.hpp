@@ -3,13 +3,11 @@
 #include "wz/scene.hpp"
 
 #include <memory>
-#include <string>
 
 namespace wz {
 
 enum class RenderBackend {
     OpenGL,
-    Vulkan,
 };
 
 class Renderer {
@@ -21,6 +19,5 @@ public:
 };
 
 std::unique_ptr<Renderer> make_opengl_renderer(void* native_window);
-std::unique_ptr<Renderer> make_vulkan_renderer(void* native_window, const std::string& shader_directory);
 
 }

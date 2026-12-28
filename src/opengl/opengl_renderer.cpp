@@ -242,9 +242,9 @@ void main() {
         front_face(GL_CCW);
         use_program(program);
 
-        const Mat4 view_projection = camera.projection(false, false) * camera.view();
+        const Mat4 view_projection = camera.projection() * camera.view();
         uniform_matrix4fv(view_projection_location, 1, GL_FALSE, view_projection.data());
-        const Frustum frustum = Frustum::from_view_projection(view_projection, false);
+        const Frustum frustum = Frustum::from_view_projection(view_projection);
 
         for (const Entity* entity : scene.visible_entities(frustum)) {
             auto it = meshes.find(entity->mesh.get());

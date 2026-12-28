@@ -58,7 +58,7 @@ int main() {
     check(cube.indices.size() == 36, "cube index count");
     check(cube.bounds().radius > 0.0F, "cube bounds radius");
 
-    const wz::Frustum clip_frustum = wz::Frustum::from_view_projection(identity, false);
+    const wz::Frustum clip_frustum = wz::Frustum::from_view_projection(identity);
     check(clip_frustum.contains_sphere({0.0F, 0.0F, 0.0F}, 0.5F), "frustum contains origin");
     check(!clip_frustum.contains_sphere({0.0F, 0.0F, 2.0F}, 0.5F), "frustum rejects outside point");
 
@@ -76,10 +76,8 @@ int main() {
     check(!visible.empty() && visible.front() == &scene.entities().front(), "scene returns visible entity");
 
     wz::Camera camera;
-    const wz::Mat4 opengl_projection = camera.projection(false, false);
-    const wz::Mat4 vulkan_projection = camera.projection(true, true);
-    check(near(opengl_projection.m[5], -vulkan_projection.m[5]), "Vulkan Y flip");
-    check(!near(opengl_projection.m[10], vulkan_projection.m[10]), "Vulkan depth range");
+    const wz::Mat4 opengl_projection = camera.projection();
+    check(near(opengl_projection.m[11], -1.0F), "OpenGL projection");
 
     wz::Game game;
     check(game.remaining() == 5 && game.score() == 0, "game initial state");

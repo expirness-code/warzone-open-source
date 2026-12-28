@@ -93,19 +93,14 @@ Mat4 Mat4::look_at(Vec3 eye, Vec3 center, Vec3 up) {
     return result;
 }
 
-Mat4 Mat4::perspective(float fov_y_radians, float aspect, float near_plane, float far_plane, bool zero_to_one, bool flip_y) {
+Mat4 Mat4::perspective(float fov_y_radians, float aspect, float near_plane, float far_plane) {
     Mat4 result;
     const float f = 1.0F / std::tan(fov_y_radians * 0.5F);
     result.m[0] = f / aspect;
-    result.m[5] = flip_y ? -f : f;
+    result.m[5] = f;
+    result.m[10] = (far_plane + near_plane) / (near_plane - far_plane);
     result.m[11] = -1.0F;
-    if (zero_to_one) {
-        result.m[10] = far_plane / (near_plane - far_plane);
-        result.m[14] = (far_plane * near_plane) / (near_plane - far_plane);
-    } else {
-        result.m[10] = (far_plane + near_plane) / (near_plane - far_plane);
-        result.m[14] = (2.0F * far_plane * near_plane) / (near_plane - far_plane);
-    }
+    result.m[14] = (2.0F * far_plane * near_plane) / (near_plane - far_plane);
     return result;
 }
 
@@ -135,11 +130,11 @@ Mat4 Camera::view() const {
     return Mat4::look_at(position, target, up);
 }
 
-Mat4 Camera::projection(bool zero_to_one, bool flip_y) const {
-    return Mat4::perspective(fov_y_radians, aspect, near_plane, far_plane, zero_to_one, flip_y);
+Mat4 Camera::projection() const {
+    return Mat4::perspective(fov_y_radians, aspect, near_plane, far_plane);
 }
 
-Frustum Frustum::from_view_projection(const Mat4& matrix, bool zero_to_one) {
+Frustum Frustum::from_view_projection(const Mat4& matrix) {
     const auto& m = matrix.m;
     const auto make_plane = [](float x, float y, float z, float distance) {
         Plane plane{{x, y, z}, distance};
@@ -157,11 +152,7 @@ Frustum Frustum::from_view_projection(const Mat4& matrix, bool zero_to_one) {
     result.planes[1] = make_plane(m[3] - m[0], m[7] - m[4], m[11] - m[8], m[15] - m[12]);
     result.planes[2] = make_plane(m[3] + m[1], m[7] + m[5], m[11] + m[9], m[15] + m[13]);
     result.planes[3] = make_plane(m[3] - m[1], m[7] - m[5], m[11] - m[9], m[15] - m[13]);
-    if (zero_to_one) {
-        result.planes[4] = make_plane(m[2], m[6], m[10], m[14]);
-    } else {
-        result.planes[4] = make_plane(m[3] + m[2], m[7] + m[6], m[11] + m[10], m[15] + m[14]);
-    }
+    result.planes[4] = make_plane(m[3] + m[2], m[7] + m[6], m[11] + m[10], m[15] + m[14]);
     result.planes[5] = make_plane(m[3] - m[2], m[7] - m[6], m[11] - m[10], m[15] - m[14]);
     return result;
 }
