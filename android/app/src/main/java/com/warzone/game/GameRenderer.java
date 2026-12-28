@@ -14,7 +14,7 @@ import javax.microedition.khronos.opengles.GL10;
 
 public class GameRenderer implements GLSurfaceView.Renderer {
     public interface ScoreListener {
-        void onScoreChanged(int score, int remaining, boolean finished);
+        void onScoreChanged(int score, int remaining, boolean finished, int wanted);
     }
 
     private static final String VERTEX_SHADER =
@@ -36,20 +36,14 @@ public class GameRenderer implements GLSurfaceView.Renderer {
 
     private static final String SKY_VERTEX_SHADER =
             "attribute vec2 aPosition;\n" +
-            "varying vec2 vPos;\n" +
             "void main() {\n" +
-            "    vPos = aPosition;\n" +
             "    gl_Position = vec4(aPosition, 0.0, 1.0);\n" +
             "}\n";
 
     private static final String SKY_FRAGMENT_SHADER =
             "precision mediump float;\n" +
-            "varying vec2 vPos;\n" +
             "void main() {\n" +
-            "    float t = clamp(vPos.y * 0.5 + 0.5, 0.0, 1.0);\n" +
-            "    vec3 bottom = vec3(0.75, 0.85, 1.0);\n" +
-            "    vec3 top = vec3(0.2, 0.5, 1.0);\n" +
-            "    gl_FragColor = vec4(mix(bottom, top, t), 1.0);\n" +
+            "    gl_FragColor = vec4(0.5, 0.7, 1.0, 1.0);\n" +
             "}\n";
 
     private final ScoreListener listener;
@@ -75,6 +69,14 @@ public class GameRenderer implements GLSurfaceView.Renderer {
             {0.6f, 0.2f, 0.8f},
             {0.2f, 0.8f, 0.6f},
     };
+    private final float[][] npcCarBases = {
+            {-4.0f, -2.0f},
+            {4.0f, 2.0f},
+            {0.0f, -4.0f},
+    };
+    private final float[] npcCarX = new float[3];
+    private final float[] npcCarZ = new float[3];
+    private final boolean[] npcCarActive = {true, true, true};
     private final float[] projectionMatrix = new float[16];
     private final float[] viewMatrix = new float[16];
     private final float[] viewProjectionMatrix = new float[16];
@@ -106,6 +108,12 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     private long lastFrameTimeNanos = 0L;
     private int score = 0;
     private int remaining = 5;
+    private int wanted = 0;
+    private boolean inCar = false;
+    private float carX = 1.5f;
+    private float carZ = 5.0f;
+    private float carAngle = 0.0f;
+    private float carSpeed = 0.0f;
 
     public GameRenderer(ScoreListener listener) {
         this.listener = listener;
@@ -118,7 +126,9 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     }
 
     public synchronized void rotateCamera(float deltaYaw) {
-        yaw += deltaYaw;
+        if (!inCar) {
+            yaw += deltaYaw;
+        }
     }
 
     public synchronized void adjustFov(float delta) {
@@ -130,9 +140,34 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         return fov;
     }
 
+    public synchronized void toggleCar() {
+        if (!inCar) {
+            float dx = cameraX - carX;
+            float dz = cameraZ - carZ;
+            if (dx * dx + dz * dz <= 4.0f) {
+                inCar = true;
+                carAngle = yaw;
+                carSpeed = 0.0f;
+            }
+        } else {
+            inCar = false;
+            cameraX = carX + 1.0f;
+            cameraZ = carZ;
+            yaw = carAngle;
+            carSpeed = 0.0f;
+            velocityX = 0.0f;
+            velocityZ = 0.0f;
+        }
+    }
+
     public synchronized void resetGame() {
         for (int i = 0; i < collected.length; ++i) {
             collected[i] = false;
+        }
+        for (int i = 0; i < npcCarBases.length; ++i) {
+            npcCarX[i] = npcCarBases[i][0];
+            npcCarZ[i] = npcCarBases[i][1];
+            npcCarActive[i] = true;
         }
         cameraX = 0.0f;
         cameraY = 1.0f;
@@ -147,6 +182,12 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         lastFrameTimeNanos = 0L;
         score = 0;
         remaining = cubePositions.length;
+        wanted = 0;
+        inCar = false;
+        carX = 1.5f;
+        carZ = 5.0f;
+        carAngle = 0.0f;
+        carSpeed = 0.0f;
         notifyScoreChanged();
     }
 
@@ -162,7 +203,7 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         createSkyBuffer();
         updateProjection();
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
-        GLES20.glClearColor(0.4f, 0.7f, 1.0f, 1.0f);
+        GLES20.glClearColor(0.5f, 0.7f, 1.0f, 1.0f);
     }
 
     @Override
@@ -197,18 +238,20 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         GLES20.glEnableVertexAttribArray(positionHandle);
         GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 0, positionBuffer);
 
-        float cameraDistance = 4.0f;
-        float renderX = cameraX - (float) Math.sin(yaw) * cameraDistance;
-        float renderZ = cameraZ + (float) Math.cos(yaw) * cameraDistance;
-        Matrix.setLookAtM(
-                viewMatrix, 0,
-                renderX, 2.5f, renderZ,
-                cameraX, 1.2f, cameraZ,
-                0.0f, 1.0f, 0.0f);
+        if (inCar) {
+            float renderX = carX - (float) Math.sin(carAngle) * 6.0f;
+            float renderZ = carZ + (float) Math.cos(carAngle) * 6.0f;
+            Matrix.setLookAtM(viewMatrix, 0, renderX, 3.0f, renderZ, carX, 1.0f, carZ, 0.0f, 1.0f, 0.0f);
+        } else {
+            float renderX = cameraX - (float) Math.sin(yaw) * 4.0f;
+            float renderZ = cameraZ + (float) Math.cos(yaw) * 4.0f;
+            Matrix.setLookAtM(viewMatrix, 0, renderX, 2.5f, renderZ, cameraX, 1.2f, cameraZ, 0.0f, 1.0f, 0.0f);
+        }
         Matrix.multiplyMM(viewProjectionMatrix, 0, projectionMatrix, 0, viewMatrix, 0);
 
         drawWorld();
         drawCharacters();
+        drawCars();
         drawCollectibles();
     }
 
@@ -217,6 +260,11 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     }
 
     private void updateMovement(float deltaTime) {
+        if (inCar) {
+            updateCar(deltaTime);
+            return;
+        }
+
         float forwardX = (float) Math.sin(yaw);
         float forwardZ = -(float) Math.cos(yaw);
         float rightX = (float) Math.cos(yaw);
@@ -227,8 +275,8 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         velocityX += (targetVelocityX - velocityX) * smoothing;
         velocityZ += (targetVelocityZ - velocityZ) * smoothing;
 
-        float newX = clamp(cameraX + velocityX * deltaTime, -6.0f, 6.0f);
-        float newZ = clamp(cameraZ + velocityZ * deltaTime, -6.0f, 6.0f);
+        float newX = clamp(cameraX + velocityX * deltaTime, -8.0f, 8.0f);
+        float newZ = clamp(cameraZ + velocityZ * deltaTime, -8.0f, 8.0f);
         newX = resolveCollisions(newX, newZ, true);
         newZ = resolveCollisions(newX, newZ, false);
         cameraX = newX;
@@ -243,19 +291,45 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         }
     }
 
+    private void updateCar(float deltaTime) {
+        float targetSpeed = moveForward * 8.0f;
+        carSpeed += (targetSpeed - carSpeed) * (1.0f - (float) Math.exp(-3.0f * deltaTime));
+        float steering = moveRight * deltaTime * (1.5f + Math.abs(carSpeed) * 0.1f);
+        if (carSpeed < 0.0f) {
+            steering = -steering;
+        }
+        carAngle += steering;
+        carX = clamp(carX + (float) Math.sin(carAngle) * carSpeed * deltaTime, -8.0f, 8.0f);
+        carZ = clamp(carZ - (float) Math.cos(carAngle) * carSpeed * deltaTime, -8.0f, 8.0f);
+        cameraX = carX;
+        cameraZ = carZ;
+        yaw = carAngle;
+
+        for (int i = 0; i < npcCarActive.length; ++i) {
+            if (!npcCarActive[i]) {
+                continue;
+            }
+            float dx = carX - npcCarX[i];
+            float dz = carZ - npcCarZ[i];
+            if (dx * dx + dz * dz < 2.0f && Math.abs(carSpeed) > 2.0f) {
+                npcCarActive[i] = false;
+                ++wanted;
+                notifyScoreChanged();
+            }
+        }
+    }
+
     private float resolveCollisions(float x, float z, boolean useX) {
-        float[] obstacleX = {-4.0f, 4.0f, -5.0f, 5.0f, 2.0f, -2.0f, 5.0f};
-        float[] obstacleZ = {-3.0f, -4.0f, 3.0f, 2.0f, 3.0f, -4.0f, -1.0f};
-        float[] radii = {0.7f, 0.7f, 0.7f, 0.7f, 0.5f, 0.5f, 0.5f};
+        float[] obstacleX = {-5.0f, 5.0f, -5.0f, 5.0f, -5.0f, 5.0f, 0.0f, 0.0f};
+        float[] obstacleZ = {-5.0f, -5.0f, 5.0f, 5.0f, 0.0f, 0.0f, -5.0f, 5.0f};
         float result = useX ? x : z;
         for (int i = 0; i < obstacleX.length; ++i) {
             float dx = x - obstacleX[i];
             float dz = z - obstacleZ[i];
             float distanceSquared = dx * dx + dz * dz;
-            float radius = radii[i];
-            if (distanceSquared < radius * radius) {
+            if (distanceSquared < 1.5f) {
                 float distance = (float) Math.sqrt(Math.max(distanceSquared, 0.0001f));
-                float push = (radius - distance) / distance;
+                float push = (1.2f - distance) / distance;
                 if (useX) {
                     result = x + dx * push;
                 } else {
@@ -263,14 +337,19 @@ public class GameRenderer implements GLSurfaceView.Renderer {
                 }
             }
         }
-        return clamp(result, -6.0f, 6.0f);
+        return clamp(result, -8.0f, 8.0f);
     }
 
     private void updateNpcs(float deltaTime) {
         npcTime += deltaTime;
+        for (int i = 0; i < npcCarBases.length; ++i) {
+            npcCarX[i] = npcCarBases[i][0] + (float) Math.sin(npcTime * 0.5f + i) * 2.0f;
+            npcCarZ[i] = npcCarBases[i][1] + (float) Math.cos(npcTime * 0.4f + i) * 2.0f;
+        }
     }
 
     private void updateCollection() {
+        float radius = inCar ? 4.0f : 1.0f;
         for (int i = 0; i < cubePositions.length; ++i) {
             if (collected[i]) {
                 continue;
@@ -278,7 +357,7 @@ public class GameRenderer implements GLSurfaceView.Renderer {
             float dx = cubePositions[i][0] - cameraX;
             float dy = cubePositions[i][1] - cameraY;
             float dz = cubePositions[i][2] - cameraZ;
-            if (dx * dx + dy * dy + dz * dz < 1.0f) {
+            if (dx * dx + dy * dy + dz * dz < radius) {
                 collected[i] = true;
                 ++score;
                 --remaining;
@@ -300,38 +379,34 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     }
 
     private void drawWorld() {
-        drawCube(0.0f, -0.1f, 0.0f, 20.0f, 0.2f, 20.0f, 0.0f, 0.25f, 0.55f, 0.2f);
-        drawCube(0.0f, 0.02f, 0.0f, 2.0f, 0.04f, 12.0f, 0.0f, 0.45f, 0.45f, 0.45f);
-
-        drawTree(-4.0f, -3.0f);
-        drawTree(4.0f, -4.0f);
-        drawTree(-5.0f, 3.0f);
-        drawTree(5.0f, 2.0f);
-        drawRock(2.0f, 3.0f);
-        drawRock(-2.0f, -4.0f);
-        drawRock(5.0f, -1.0f);
-
-        for (int i = -6; i <= 6; i += 2) {
-            drawCube(i, 0.4f, -6.0f, 0.15f, 0.8f, 0.15f, 0.0f, 0.6f, 0.4f, 0.2f);
-            drawCube(i, 0.4f, 6.0f, 0.15f, 0.8f, 0.15f, 0.0f, 0.6f, 0.4f, 0.2f);
+        drawCube(0.0f, -0.1f, 0.0f, 20.0f, 0.2f, 20.0f, 0.0f, 0.3f, 0.35f, 0.3f);
+        for (int i = -6; i <= 6; i += 4) {
+            drawCube(i, 0.01f, 0.0f, 1.0f, 0.02f, 16.0f, 0.0f, 0.15f, 0.15f, 0.15f);
+            drawCube(0.0f, 0.01f, i, 16.0f, 0.02f, 1.0f, 0.0f, 0.15f, 0.15f, 0.15f);
         }
 
-        drawCube(8.0f, 8.0f, -10.0f, 1.5f, 1.5f, 1.5f, 0.0f, 1.0f, 0.9f, 0.2f);
-        drawCube(-5.0f, 6.0f, -12.0f, 3.0f, 0.5f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f);
-        drawCube(5.0f, 7.0f, -15.0f, 4.0f, 0.6f, 1.2f, 0.0f, 1.0f, 1.0f, 1.0f);
-    }
-
-    private void drawTree(float x, float z) {
-        drawCube(x, 0.6f, z, 0.3f, 1.2f, 0.3f, 0.0f, 0.4f, 0.25f, 0.1f);
-        drawCube(x, 1.5f, z, 1.2f, 1.0f, 1.2f, rotation * 0.2f, 0.1f, 0.5f, 0.1f);
-    }
-
-    private void drawRock(float x, float z) {
-        drawCube(x, 0.2f, z, 0.6f, 0.4f, 0.5f, rotation * 0.1f, 0.5f, 0.5f, 0.5f);
+        float[][] buildings = {
+                {-5.0f, -5.0f, 2.0f, 3.0f, 0.5f, 0.5f, 0.6f},
+                {5.0f, -5.0f, 2.0f, 4.0f, 0.6f, 0.5f, 0.4f},
+                {-5.0f, 5.0f, 2.0f, 2.5f, 0.4f, 0.5f, 0.6f},
+                {5.0f, 5.0f, 2.0f, 3.5f, 0.5f, 0.5f, 0.5f},
+                {-5.0f, 0.0f, 1.5f, 2.0f, 0.6f, 0.6f, 0.6f},
+                {5.0f, 0.0f, 1.5f, 3.0f, 0.4f, 0.6f, 0.5f},
+                {0.0f, -5.0f, 2.0f, 2.0f, 0.5f, 0.4f, 0.6f},
+                {0.0f, 5.0f, 2.0f, 3.0f, 0.6f, 0.5f, 0.4f},
+        };
+        for (float[] building : buildings) {
+            drawCube(
+                    building[0], building[3] * 0.5f, building[1],
+                    building[2], building[3], building[2], 0.0f,
+                    building[4], building[5], building[6]);
+        }
     }
 
     private void drawCharacters() {
-        drawCharacter(cameraX, cameraZ, 0.2f, 0.4f, 1.0f, walkPhase, (float) Math.toDegrees(yaw));
+        if (!inCar) {
+            drawCharacter(cameraX, cameraZ, 0.2f, 0.4f, 1.0f, walkPhase, (float) Math.toDegrees(yaw));
+        }
         for (int i = 0; i < npcBases.length; ++i) {
             float phase = npcTime * 2.0f + i * 1.7f;
             float x = npcBases[i][0] + (float) Math.sin(npcTime * 0.4f + i) * 1.2f;
@@ -350,6 +425,40 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         drawCube(x + 0.18f, 0.25f, z - legSwing * 0.2f, 0.2f, 0.5f, 0.2f, angle - legSwing, 0.2f, 0.2f, 0.3f);
         drawCube(x - 0.4f, 0.9f + bob, z - armSwing * 0.2f, 0.15f, 0.6f, 0.2f, angle + armSwing, r, g, b);
         drawCube(x + 0.4f, 0.9f + bob, z + armSwing * 0.2f, 0.15f, 0.6f, 0.2f, angle - armSwing, r, g, b);
+    }
+
+    private void drawCars() {
+        float carColor = inCar ? 0.8f : 0.2f;
+        drawCar(carX, carZ, carAngle, carColor, 0.2f, 0.2f);
+        float[][] colors = {
+                {0.6f, 0.6f, 0.6f},
+                {0.8f, 0.4f, 0.2f},
+                {0.2f, 0.4f, 0.8f},
+        };
+        for (int i = 0; i < npcCarActive.length; ++i) {
+            if (npcCarActive[i]) {
+                drawCar(npcCarX[i], npcCarZ[i], npcTime * 30.0f + i * 90.0f, colors[i][0], colors[i][1], colors[i][2]);
+            }
+        }
+    }
+
+    private void drawCar(float x, float z, float angle, float r, float g, float b) {
+        drawCube(x, 0.5f, z, 2.0f, 0.5f, 1.0f, angle, r, g, b);
+        drawCube(x, 1.0f, z, 1.0f, 0.4f, 0.8f, angle, 0.2f, 0.2f, 0.3f);
+        float radians = (float) Math.toRadians(angle);
+        float c = (float) Math.cos(radians);
+        float s = (float) Math.sin(radians);
+        float[][] wheels = {
+                {-0.7f, -0.4f},
+                {0.7f, -0.4f},
+                {-0.7f, 0.4f},
+                {0.7f, 0.4f},
+        };
+        for (float[] wheel : wheels) {
+            float wx = x + wheel[0] * c + wheel[1] * s;
+            float wz = z - wheel[0] * s + wheel[1] * c;
+            drawCube(wx, 0.25f, wz, 0.4f, 0.4f, 0.2f, angle, 0.1f, 0.1f, 0.1f);
+        }
     }
 
     private void drawCollectibles() {
@@ -387,7 +496,7 @@ public class GameRenderer implements GLSurfaceView.Renderer {
 
     private void notifyScoreChanged() {
         if (listener != null) {
-            listener.onScoreChanged(score, remaining, remaining == 0);
+            listener.onScoreChanged(score, remaining, remaining == 0, wanted);
         }
     }
 

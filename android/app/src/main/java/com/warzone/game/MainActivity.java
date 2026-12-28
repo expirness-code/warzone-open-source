@@ -48,9 +48,9 @@ public class MainActivity extends Activity {
 
         renderer = new GameRenderer(new GameRenderer.ScoreListener() {
             @Override
-            public void onScoreChanged(int score, int remaining, boolean finished) {
+            public void onScoreChanged(int score, int remaining, boolean finished, int wanted) {
                 runOnUiThread(() -> scoreView.setText(
-                        "Score: " + score + " | Left: " + remaining + (finished ? " | YOU WIN" : "")));
+                        "Score: " + score + " | Left: " + remaining + " | Wanted: " + wanted + (finished ? " | YOU WIN" : "")));
             }
         });
 
@@ -107,7 +107,6 @@ public class MainActivity extends Activity {
         controls.addView(createMoveButton("↑", 1.0f, 0.0f));
         controls.addView(createMoveButton("↓", -1.0f, 0.0f));
         controls.addView(createMoveButton("→", 0.0f, 1.0f));
-        controls.addView(createButton("↻", v -> renderer.resetGame()));
         controls.addView(createButton("+", v -> {
             renderer.adjustFov(5.0f);
             fovView.setText("FOV: " + (int) renderer.getFov());
@@ -122,6 +121,16 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM);
         layout.addView(controls, controlsParams);
+
+        LinearLayout sideControls = new LinearLayout(this);
+        sideControls.setOrientation(LinearLayout.VERTICAL);
+        sideControls.addView(createButton("CAR", v -> renderer.toggleCar()));
+        sideControls.addView(createButton("↻", v -> renderer.resetGame()));
+        FrameLayout.LayoutParams sideParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        layout.addView(sideControls, sideParams);
         setContentView(layout);
     }
 
