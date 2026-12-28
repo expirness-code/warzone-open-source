@@ -60,8 +60,14 @@ public final class GltfLoader {
             throw new IOException("GLB has no mesh primitives", error);
         }
 
-        int positionAccessor = primitive.getJSONObject("attributes").getInt("POSITION");
-        int indicesAccessor = primitive.getInt("indices");
+        int positionAccessor;
+        int indicesAccessor;
+        try {
+            positionAccessor = primitive.getJSONObject("attributes").getInt("POSITION");
+            indicesAccessor = primitive.getInt("indices");
+        } catch (Exception error) {
+            throw new IOException("GLB primitive has no position or indices", error);
+        }
         float[] vertices = readFloatAccessor(gltf, bin, positionAccessor, 3);
         short[] indices = readIndexAccessor(gltf, bin, indicesAccessor);
         return new ModelData(vertices, indices);
