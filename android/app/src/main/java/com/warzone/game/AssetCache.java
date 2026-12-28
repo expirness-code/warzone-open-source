@@ -22,7 +22,11 @@ public class AssetCache {
     }
 
     private File ensureCached(String name) throws IOException {
-        File file = new File(context.getCacheDir(), name);
+        File directory = context.getFilesDir();
+        if (!directory.exists()) {
+            directory.mkdirs();
+        }
+        File file = new File(directory, name);
         if (!file.exists()) {
             InputStream input = context.getAssets().open(name);
             FileOutputStream output = new FileOutputStream(file);

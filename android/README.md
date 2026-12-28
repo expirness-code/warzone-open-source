@@ -13,9 +13,9 @@
 
 Это прототип, а не полноценное ГТА.
 
-## Кеш ассетов
+## Хранилище ассетов
 
-`mapping.json` и `cube.json` лежат в `app/src/main/assets`. При первом запуске `AssetCache` копирует их в `cacheDir`, а дальше mapping и 3D-модель читаются из кеша.
+`mapping.json` и `cube.json` лежат в `app/src/main/assets`. При первом запуске `AssetCache` копирует их во внутреннюю память приложения в папку `files` — `/data/user/0/com.warzone.game/files/`, а дальше mapping и 3D-модель читаются оттуда.
 
 ## Запуск в Android Studio
 
